@@ -14,11 +14,14 @@
     />
 
     <ChatMessages
+      ref="chatMessagesRef"
       :messages="messages"
       :my-id="myId"
       :get-avatar-text="getAvatarText"
       :bubble-style="bubbleStyle"
       :get-color-for-user="getColorForUser"
+      :copied-label="t('copied')"
+      :copy-label="t('copy')"
     />
 
     <ChatInput
@@ -76,9 +79,11 @@ const i18n = {
     langLabel: '语言',
     langZh: '中文',
     langEn: 'English',
-    inputPlaceholder: '输入消息...',
+    inputPlaceholder: '输入消息,Enter 发送,Shift+Enter 换行...',
     sendImageTitle: '发送图片',
     sendTextTitle: '发送',
+    copy: '复制',
+    copied: '已复制',
     toastKeySet: '加密密钥已设置',
     toastSelectImage: '请选择图片文件',
     toastImageTooLarge: (sizeMb) => `图片不能超过 ${sizeMb}MB`,
@@ -109,9 +114,11 @@ const i18n = {
     langLabel: 'Language',
     langZh: '中文',
     langEn: 'English',
-    inputPlaceholder: 'Type a message...',
+    inputPlaceholder: 'Type a message... (Enter to send, Shift+Enter for newline)',
     sendImageTitle: 'Send image',
     sendTextTitle: 'Send',
+    copy: 'Copy',
+    copied: 'Copied',
     toastKeySet: 'Encryption key set',
     toastSelectImage: 'Please select an image file',
     toastImageTooLarge: (sizeMb) => `Image must be <= ${sizeMb}MB`,
@@ -159,6 +166,7 @@ const toast = reactive({
 });
 
 const messagesEl = ref(null);
+const chatMessagesRef = ref(null);
 const imageInputEl = ref(null);
 
 let socket = null;
@@ -509,6 +517,7 @@ onMounted(() => {
           color: msg.color,
           mimeType: msg.mimeType,
           attachmentFilename: msg.filename,
+          timestamp: msg.timestamp || Date.now(),
         });
         nextTickScroll();
       } catch (e) {
@@ -526,6 +535,7 @@ onMounted(() => {
       userId: msg.userId,
       nickname: msg.nickname,
       color: msg.color,
+      timestamp: msg.timestamp || Date.now(),
     });
     nextTickScroll();
   });

@@ -133,6 +133,7 @@ io.on('connection', (socket) => {
             userId: socket.id,
             nickname: msg.nickname || null,
             color: typeof msg.color === 'string' ? msg.color : null,
+            timestamp: Date.now(),
         });
     });
 

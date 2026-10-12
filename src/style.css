@@ -247,22 +247,106 @@ html[data-theme="dark"] .control-icon-button {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    max-width: 60%;
+    max-width: 68%;
+    min-width: 0;
 }
 .message.mine .message-body {
     align-items: flex-end;
+}
+
+.message-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 4px;
+    padding: 0 6px;
+}
+.message.mine .message-meta {
+    flex-direction: row-reverse;
 }
 
 .message-nickname {
     font-size: 11px;
     font-weight: 500;
     color: var(--text-secondary);
-    margin-bottom: 4px;
-    padding: 0 6px;
     letter-spacing: 0.01em;
 }
 .message.mine .message-nickname {
     color: rgba(255, 255, 255, 0.9);
+}
+
+.message-time {
+    font-size: 10px;
+    color: var(--text-secondary);
+    opacity: 0.75;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+}
+
+/* 气泡+复制按钮同行排布 */
+.message-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+}
+.message.mine .message-row {
+    flex-direction: row-reverse;
+}
+
+/* 复制按钮:默认隐身,hover气泡区浮现(移动端点按也OK,按钮常驻但透明度低) */
+.copy-btn {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border-subtle);
+    background: rgba(255, 255, 255, 0.72);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease, color 0.18s ease;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+.message.mine .copy-btn {
+    transform: translateX(4px);
+}
+.copy-btn i,
+.copy-btn svg {
+    font-size: 12px;
+    width: 12px;
+    height: 12px;
+}
+.message:hover .copy-btn,
+.copy-btn:focus-visible,
+.copy-btn.copied {
+    opacity: 1;
+    transform: translateX(0);
+}
+.copy-btn:hover {
+    background: rgba(0, 122, 255, 0.12);
+    color: rgba(0, 122, 255, 1);
+}
+.copy-btn.copied {
+    background: rgba(34, 197, 94, 0.15);
+    color: #16a34a;
+    border-color: rgba(34, 197, 94, 0.35);
+}
+html[data-theme="dark"] .copy-btn {
+    background: rgba(15, 15, 25, 0.85);
+}
+/* 触屏设备:无hover,让按钮常显 */
+@media (hover: none) {
+    .copy-btn {
+        opacity: 0.55;
+        transform: none;
+    }
 }
 
 /* 头像：小玻璃圆 */
@@ -309,6 +393,14 @@ html[data-theme="dark"] .control-icon-button {
     line-height: 1.42;
     color: var(--text-primary);
     letter-spacing: -0.01em;
+    /* 多行消息:保留换行与连续空格 */
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+.message.mine .message-text {
+    text-align: left;
 }
 .message.mine .message-text {
     color: #fff;
