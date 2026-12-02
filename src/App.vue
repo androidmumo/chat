@@ -1,5 +1,5 @@
 <template>
-  <div class="chat-container">
+  <div class="chat-container" @dragover.prevent @drop.prevent="onDrop">
     <HeaderBar
       :profiles="profilesList"
       :current-profile-id="currentProfileId"
@@ -350,6 +350,14 @@ function sendTextFromChild(text) {
     nickname: profile.nickname,
     color: profile.color,
   });
+}
+
+// 拖拽图片到窗口任意位置直接发送
+function onDrop(e) {
+  const file = e.dataTransfer?.files?.[0];
+  if (file && file.type && file.type.startsWith('image/')) {
+    sendImageFromChild(file);
+  }
 }
 
 function openProfileModal() {

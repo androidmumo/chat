@@ -8,6 +8,7 @@
         type="textarea"
         :autosize="{ minRows: 1, maxRows: 4 }"
         @keydown.enter.exact.prevent="emitSend"
+        @paste="onPaste"
       />
       <div class="chat-input-actions">
         <el-button
@@ -118,6 +119,23 @@ function onAttachmentChange(e) {
   e.target.value = '';
   if (!file) return;
   emit('send-attachment', file);
+}
+
+// 粘贴图片:Ctrl+V 直接把剪贴板里的图发出去
+function onPaste(e) {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type && item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) {
+        e.preventDefault();
+        emit('send-image', file);
+        return;
+      }
+    }
+  }
+  // 纯文本粘贴:交给默认行为(不打断)
 }
 </script>
 
