@@ -1,166 +1,81 @@
-## 实时加密聊天（Secure Chat）
+# chat v2 · 两台设备互传
 
-一个基于 **Express + Socket.IO** 的轻量级实时聊天应用，支持文本与图片消息，并提供简单的端到端加密体验。已内置 Docker 镜像与 GitHub Actions 工作流，方便一键构建和发布到 Docker Hub。
+在自己两台（或多台）设备之间传文字、图片、文件的自用站。整套重写：交互、UI、后端都换掉了，
+不再依赖 Element Plus / FontAwesome / crypto-js / multer。
 
----
+线上：<https://chat.mcloc.cn>
 
-### 功能特性
+## 三个核心事实
 
-- **实时聊天**：使用 Socket.IO 实现多人房间广播。
-- **文本 + 图片**：支持发送文本消息与图片消息。
-- **简单加密支持**：
-  - 前端集成 `crypto-js`，可设置「加密密钥」对消息内容加密/解密。
-  - 服务器端只转发消息，不持久化存储。
-- **基础风控**：
-  - 每个连接每分钟最多发送 60 条消息，防止刷屏。
-  - 限制单条 Socket 消息大小（默认 500KB）。
-  - 请求体大小限制（默认 100KB）防止恶意大请求。
-- **生产友好**：
-  - 使用 `NODE_ENV=production`、非 root 用户运行。
-  - 健康检查 `HEALTHCHECK`，方便在 K8s / Docker 编排中探活。
-  - 优雅退出 & 错误处理（SIGINT/SIGTERM、未捕获异常等）。
+1. **消息不落盘**：只存在服务进程内存里（每房间最近 300 条），重启即清空。
+   附件字节临时写盘，按房间 TTL（默认 24 小时）自动删除。
+2. **只有元数据持久化**：房间（名字 / PIN 摘要 / 加密开关）与设备名存在 `data/meta.db`，
+   所以部署重启后不用重新建房、重输 PIN。
+3. **房间隔离 + 4 位 PIN**：建房后拿到一个 `?room=<id>` 链接，在另一台设备上打开、输 PIN 加入。
+   可选开启端到端加密（AES-GCM，口令只在设备本地，服务端只见密文）。
 
----
+## 功能
 
-### 本地运行（不使用 Docker）
+- 文本 / 图片 / 任意文件互传，**粘贴（Ctrl+V）与拖拽**直接发送，图片自动出缩略图、点击放大
+- 多设备在线状态、已读、新消息浏览器通知
+- 消息删除（只能删自己的）、一键复制、内存内搜索（`/` 快捷键）
+- 深/浅色跟随系统、手机/平板/桌面三档布局、Enter 发送 · Shift+Enter 换行
+- 按「发送设备 + 时间」合并时间戳，长时间连续消息不重复显示时间
 
-#### 1. 安装依赖
-
-确保本地已安装 Node.js 18+：
-
-```bash
-npm ci
-```
-
-或：
+## 本地开发
 
 ```bash
 npm install
+npm run dev          # 前端 Vite http://localhost:5173，后端另开一个
+npm start            # 后端 http://localhost:3000（需先 npm run build 才有页面）
 ```
 
-#### 2. 开发模式（Vite + Vue 前端）
-
-推荐开发时前后端分开跑，前端用 Vite，后端用 Node：
+后端零平台依赖，只要求 **Node ≥ 22.5**（用内置 `node:sqlite`）。
 
 ```bash
-# 终端 1：启动后端（Socket.IO + 静态兜底）
-npm start        # 默认 http://localhost:3000
-
-# 终端 2：启动前端（Vite）
-npm run dev      # 默认 http://localhost:5173
+CHAT_DATA_DIR=/tmp/chat-data PORT=3100 CHAT_COOKIE_SECURE=0 node server/index.js
+BASE=http://127.0.0.1:3100 node scripts/smoke.mjs     # 28 项后端冒烟测试
 ```
 
-说明：
+冒烟测试里包含一条硬约束：**发送的消息正文不得出现在 `meta.db` 里**（守住"不持久化"）。
 
-- Vite dev server 会通过代理把 `/socket.io` 请求转发到 `http://localhost:3000`，前后端联调不用关心 CORS。
-- 前端代码位于 `src/`，入口为 `src/main.js`，主组件为 `src/App.vue`。
+## 环境变量
 
-#### 3. 生产构建并本地运行
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` | `3000` | 监听端口 |
+| `CHAT_DATA_DIR` | `<repo>/data` | 元数据库 + 临时附件目录 |
+| `CHAT_MEMORY_MESSAGES` | `300` | 每房间内存中保留的消息条数 |
+| `CHAT_MAX_UPLOAD_MB` | `64` | 单附件上限 |
+| `CHAT_COOKIE_SECURE` | `1` | 置 `0` 时 cookie 不带 Secure（本地 http 调试用） |
+| `CHAT_SECRET` | 自动生成 | 会话签名密钥，默认写入 `data/secret.key` |
+| `APP_VERSION` | `dev` | 展现在 `/api/health` |
+
+## API 速览
+
+`POST /api/rooms`（建房）· `POST /api/rooms/:id/join`（加入）· `GET /api/session`（软鉴权）
+· `GET|POST /api/messages` · `DELETE /api/messages/:id` · `PATCH /api/room`
+· `POST /api/attachments`（原始字节，header 带 `x-filename/x-mime/x-enc`）
+· `GET /api/attachments/:id` · `GET /api/devices` · `POST /api/read` · `GET /api/health`
+
+实时：Socket.IO（同一 cookie 鉴权，按房间分房）`message:new` / `message:delete` / `presence` / `typing` / `room:update`。
+
+## 部署
 
 ```bash
-npm run build    # 使用 Vite 构建前端到 dist/
-npm start        # Node + Express 提供 dist 静态文件和 Socket.IO
+docker run -d --name chat --restart on-failure \
+  -p 3001:3000 \
+  -v /opt/1panel/www/sites/chat.mcloc.cn/index/data:/usr/src/app/data \
+  androidmumo/chat:vX.Y.Z
 ```
 
-默认监听端口：
+**必须挂 data 卷**，否则容器重建后房间元数据丢失（消息本来就不持久化，丢的只是房间与设备名）。
 
-- `PORT` 环境变量未设置时：`http://localhost:3000`
-- 可通过 `PORT` 环境变量自定义端口，例如：
+发布链：GitHub Release（tag `vX.Y.Z`）→ Actions 构建并推 Docker Hub `androidmumo/chat`；
+alpha tag（含 `-`）只推完整版本号，不覆盖 `latest`。
 
-```bash
-PORT=4000 npm start
-```
+## 数据与隐私
 
----
-
-### 使用 Docker 运行
-
-#### 1. 本地构建镜像
-
-在仓库根目录执行：
-
-```bash
-docker build -t yourname/chat:local .
-```
-
-#### 2. 启动容器
-
-```bash
-docker run --rm -p 3000:3000 yourname/chat:local
-```
-
-访问：
-
-- 浏览器打开 `http://localhost:3000`
-
-支持自定义端口：
-
-```bash
-docker run --rm -e PORT=4000 -p 4000:4000 yourname/chat:local
-```
-
----
-
-### 通过 GitHub Actions 自动发布 Docker Hub 镜像
-
-仓库已包含工作流：`/.github/workflows/docker-publish.yml`  
-当你在 GitHub 上发布 Release 时，会自动构建并推送镜像到 **Docker Hub**。
-
-#### 1. 准备 Docker Hub 凭据
-
-1. 登录 `hub.docker.com`，在账号设置中创建一个 Access Token。
-2. 在 GitHub 仓库中打开：
-   - `Settings -> Secrets and variables -> Actions`
-3. 新建两个 Repository secret：
-   - `DOCKERHUB_USERNAME`：你的 Docker Hub 用户名
-   - `DOCKERHUB_TOKEN`：上一步生成的 Access Token
-
-#### 2. 触发构建与推送
-
-1. 打开仓库页面的 **Releases**。
-2. 点击 **Create a new release**。
-3. 选择或新建一个 tag（建议语义化版本，例如 `v1.0.0`）。
-4. 点击 **Publish release**。
-
-GitHub Actions 会：
-
-- 使用对应 tag 的代码构建 Docker 镜像。
-- 推送到 Docker Hub：
-  - `docker.io/<DOCKERHUB_USERNAME>/<仓库名>:v1.0.0`
-  - `docker.io/<DOCKERHUB_USERNAME>/<仓库名>:1.0`
-  - `docker.io/<DOCKERHUB_USERNAME>/<仓库名>:latest`
-
-#### 3. 拉取已发布的镜像
-
-假设：
-
-- Docker Hub 用户名：`yourname`
-- GitHub 仓库名：`chat`
-
-则镜像为 `yourname/chat`，可以通过以下方式拉取：
-
-```bash
-docker pull yourname/chat:latest
-docker run --rm -p 3000:3000 yourname/chat:latest
-```
-
----
-
-### 前端使用说明（加密 & 聊天）
-
-1. 打开网页后，在顶部输入框中可设置：
-   - **昵称**（可选）：会随消息一起广播显示。
-   - **加密密钥**：所有本地发送的消息会用此密钥加密后再发送。
-2. 在底部输入框中输入文本消息并发送。
-3. 或通过图片按钮选择图片发送。
-
-> 注意：加密为前端实现的简易方案，主要用于演示与基础隐私保护，不适合作为严肃安全场景的唯一防线。
-
----
-
-### 生产部署建议
-
-- 将本服务部署在反向代理（如 Nginx / Traefik）之后，启用 HTTPS。
-- 在 Kubernetes / Swarm 中使用镜像自带的 `HEALTHCHECK` 作为存活探针。
-- 如需持久化聊天记录，建议新增独立存储服务（如数据库），并在服务器端增加鉴权与审计。
-
+- 服务端数据库里只有：房间名、PIN 的 scrypt 摘要、加密开关、设备名 + UA、时间戳
+- 没有消息正文、没有图片字节（附件只在 `data/attachments/` 短暂存在并按时过期）
+- 加密房间：文本与附件在浏览器内 AES-GCM 加密，服务端拿到的是密文
