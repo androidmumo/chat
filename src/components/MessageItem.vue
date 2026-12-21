@@ -23,6 +23,13 @@ const text = computed(() => {
   return props.msg.text || '';
 });
 const avatarColor = computed(() => colorFor(props.msg.deviceName || ''));
+const dl = computed(() => props.msg.downloading || null);
+const dlPct = computed(() => {
+  const d = dl.value;
+  if (!d) return null;
+  return d.indeterminate ? null : Math.round((d.pct || 0) * 100);
+});
+const dlWidth = computed(() => `${dl.value?.indeterminate ? 100 : (dlPct.value || 0)}%`);
 </script>
 
 <template>
@@ -38,8 +45,9 @@ const avatarColor = computed(() => colorFor(props.msg.deviceName || ''));
           loading="lazy"
         />
         <div v-else class="row gap-2" style="padding: 14px 16px; color: var(--muted); font-size: 13px">
-          <AppIcon name="image" :size="16" /> {{ meta.attachmentId ? '正在加载图片…' : '图片（点击打开）' }}
+          <AppIcon name="image" :size="16" /> {{ dl ? (dlPct === null ? '正在下载图片…' : `正在下载图片 ${dlPct}%`) : (meta.attachmentId ? '正在加载图片…' : '图片（点击打开）') }}
         </div>
+        <div v-if="dl" class="dl-bar" :class="{ ind: dl.indeterminate }" style="border-radius: 0"><i :style="{ width: dlWidth }" /></div>
       </a>
 
       <div v-else-if="msg.kind === 'image' && deleted" class="bubble muted">图片已删除</div>
@@ -48,9 +56,14 @@ const avatarColor = computed(() => colorFor(props.msg.deviceName || ''));
         <div class="file-ext">{{ ext(meta.filename) }}</div>
         <div class="col grow" style="min-width: 0">
           <div class="truncate" style="font-weight: 600; font-size: 13.5px">{{ meta.filename || '文件' }}</div>
-          <div class="small muted">{{ bytes(meta.size) }}{{ meta.encrypted ? ' · 加密' : '' }}</div>
+          <div class="small muted">
+            {{ bytes(meta.size) }}{{ meta.encrypted ? ' · 加密' : '' }}
+            <span v-if="dl" style="color: var(--accent-text)">· 下载中</span>
+          </div>
         </div>
-        <AppIcon name="download" :size="16" />
+        <AppIcon v-if="!dl" name="download" :size="16" />
+        <span v-else class="mono small" style="color: var(--accent-text)">{{ dlPct === null ? '…' : `${dlPct}%` }}</span>
+        <div v-if="dl" class="dl-bar" :class="{ ind: dl.indeterminate }"><i :style="{ width: dlWidth }" /></div>
       </div>
 
       <div v-else class="bubble" :class="{ muted: deleted }" :style="deleted ? 'font-style: italic' : ''">

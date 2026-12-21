@@ -6,6 +6,7 @@ import { bytes } from '../lib/format.js';
 const props = defineProps({
   modelValue: { type: String, default: '' },
   pending: { type: Array, default: () => [] },
+  uploads: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
 });
 const emit = defineEmits(['update:modelValue', 'send', 'files', 'remove-pending']);
@@ -67,6 +68,15 @@ function onPaste(e) {
 
 <template>
   <div class="composer-wrap">
+    <div v-if="uploads.length" class="pending">
+      <div v-for="u in uploads" :key="u.id" class="chip up">
+        <AppIcon name="paperclip" :size="13" />
+        <span class="truncate">{{ u.name }}</span>
+        <span class="mono pct">{{ u.indeterminate ? '上传中' : `${Math.round((u.pct || 0) * 100)}%` }}</span>
+        <span class="bar" :class="{ ind: u.indeterminate }"><i :style="{ width: `${u.indeterminate ? 100 : Math.round((u.pct || 0) * 100)}%` }" /></span>
+      </div>
+    </div>
+
     <div v-if="pending.length" class="pending">
       <div v-for="(item, i) in pending" :key="i" class="chip">
         <img v-if="item.url" :src="item.url" alt="" style="width: 20px; height: 20px; border-radius: 5px; object-fit: cover" />

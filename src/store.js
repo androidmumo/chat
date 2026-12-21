@@ -26,6 +26,7 @@ export const state = reactive({
   secretNeeded: false, // 加密房间但本地没有口令
   search: '',
   pending: [],         // 待发送的附件 {file, url, encrypted}
+  uploads: [],         // 正在上传的附件（带进度）{id, name, size, pct, indeterminate}
   lightbox: null,
   toasts: [],
   draft: '',
@@ -332,10 +333,20 @@ export async function sendPending() {
   const items = [...state.pending];
   state.pending = [];
   for (const item of items) {
+    const uid = Math.random().toString(36).slice(2);
+    state.uploads.push({ id: uid, name: item.file.name, size: item.file.size, pct: 0, indeterminate: false });
+    // 取回响应式代理：直接改 push 进去的原始对象不会触发视图更新
+    const task = state.uploads[state.uploads.length - 1];
     try {
       const raw = await item.file.arrayBuffer();
       const data = state.room?.enc && state.secret ? await encryptBytes(state.secret, raw) : raw;
-      const up = await api.uploadAttachment({ data, filename: item.file.name, mime: item.file.type || 'application/octet-stream', encrypted: !!(state.room?.enc && state.secret) });
+      const up = await api.uploadAttachment({
+        data, filename: item.file.name, mime: item.file.type || 'application/octet-stream', encrypted: !!(state.room?.enc && state.secret),
+        onProgress: (ratio) => {
+          if (typeof ratio === 'number' && Number.isFinite(ratio)) task.pct = ratio;
+          else task.indeterminate = true;
+        },
+      });
       const att = up.attachment;
       const isImg = /^image\//.test(item.file.type || '');
       await send(
@@ -345,6 +356,8 @@ export async function sendPending() {
     } catch (err) {
       fail(human(err?.data?.error || err?.message));
     } finally {
+      const i = state.uploads.findIndex((u) => u.id === uid);
+      if (i >= 0) state.uploads.splice(i, 1);
       if (item.url) URL.revokeObjectURL(item.url);
     }
   }
@@ -416,8 +429,16 @@ export async function unlockWithSecret(secret) {
 export async function openAttachment(msg) {
   const att = msg.meta?.attachmentId;
   if (!att) return;
+  if (msg.downloading) return; // 防重复点击
+  msg.downloading = { pct: 0, indeterminate: false };
   try {
-    const { buf, filename, mime, enc } = await api.attachmentBlob(att);
+    const { buf, filename, mime, enc } = await api.attachmentBlob(att, {
+      onProgress: (ratio) => {
+        if (!msg.downloading) return;
+        if (typeof ratio === 'number' && Number.isFinite(ratio)) msg.downloading.pct = ratio;
+        else msg.downloading.indeterminate = true;
+      },
+    });
     let data = buf;
     if (enc) {
       if (!state.secret) { toast('这个附件是加密的，需要先输入房间口令', 'danger'); return; }
@@ -432,6 +453,8 @@ export async function openAttachment(msg) {
     }
   } catch (err) {
     fail(err?.status === 410 ? '附件已过期（内存/临时存储，重启或超时会清空）' : human(err?.data?.error || err?.message));
+  } finally {
+    msg.downloading = null;
   }
 }
 

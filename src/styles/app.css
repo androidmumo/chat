@@ -336,6 +336,8 @@ textarea.input { height: auto; padding: 12px 14px; resize: vertical; line-height
   min-width: 240px;
   max-width: min(420px, 74vw);
   cursor: pointer;
+  position: relative;
+  overflow: hidden;
   transition: border-color 0.14s, background 0.14s;
 }
 .file-card:hover { border-color: var(--border-strong); background: var(--surface-2); }
@@ -654,4 +656,57 @@ textarea.input { height: auto; padding: 12px 14px; resize: vertical; line-height
   border-radius: 999px;
   border: 3px solid transparent;
   background-clip: padding-box;
+}
+
+/* ---------- 进度条（上传 / 下载） ---------- */
+.dl-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.dl-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.14s linear;
+}
+.dl-bar.ind > i { animation: indet 1.15s ease-in-out infinite; }
+
+.media { position: relative; }
+
+.chip.up {
+  position: relative;
+  padding-right: 10px;
+  overflow: hidden;
+  padding-bottom: 3px;
+}
+.chip.up .pct {
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.chip.up .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.chip.up .bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.14s linear;
+}
+.chip.up .bar.ind > i { animation: indet 1.15s ease-in-out infinite; }
+
+@keyframes indet {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }

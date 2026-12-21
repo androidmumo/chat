@@ -233,6 +233,7 @@ onBeforeUnmount(() => {
         <Composer
           v-model="draft"
           :pending="state.pending"
+          :uploads="state.uploads"
           @send="onSend"
           @files="onFiles"
           @remove-pending="removePending"
