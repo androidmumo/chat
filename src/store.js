@@ -60,6 +60,7 @@ const ERRORS = {
   unauthorized: '登录状态失效，请重新加入房间',
   session_stale: '房间或设备已失效，请重新加入',
   attachment_missing: '附件已过期，请重新上传',
+  bad_body: '内容太长或为空',
 };
 
 const human = (code) => ERRORS[code] || code;
@@ -276,12 +277,38 @@ export async function leave() {
 let clientSeq = 0;
 const nextClientId = () => `${Date.now()}-${(clientSeq += 1)}`;
 
+// 服务端 MAX_TEXT = 20000（server/api.js，按 body 长度算；加密房间的 body 是密文，比原文长）。
+// 留 2000 余量，超过就不走文本消息，自动转成 txt 附件发送。
+const MAX_TEXT_SAFE = 18000;
+
 export async function sendText(text) {
   const trimmed = (text || '').trim();
   if (!trimmed) return;
+  // 原文就已经超长：不用加密了，直接转文件
+  if (trimmed.length > MAX_TEXT_SAFE) { await sendLongText(trimmed); return; }
   const clientId = nextClientId();
   const body = state.room?.enc && state.secret ? await encryptText(state.secret, trimmed) : trimmed;
-  send({ kind: 'text', body, clientId }, { text: trimmed });
+  // 加密后超长（密文比原文长）同样转文件
+  if (body.length > MAX_TEXT_SAFE) { await sendLongText(trimmed); return; }
+  const res = await send({ kind: 'text', body, clientId }, { text: trimmed });
+  // 兜底：服务端仍然拒了（阈值变了 / 其它原因判成 bad_body）→ 撤掉那条失败的乐观消息，改发文件
+  if (res && res.ok === false && res.error === 'bad_body') {
+    const i = state.messages.findIndex((m) => m.id === `local-${clientId}`);
+    if (i >= 0) state.messages.splice(i, 1);
+    await sendLongText(trimmed);
+  }
+}
+
+function longTextFilename() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `长文本-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.txt`;
+}
+
+async function sendLongText(text) {
+  const file = new File([text], longTextFilename(), { type: 'text/plain; charset=utf-8' });
+  toast('文字太长，已自动转成 txt 文件发送', 'info');
+  await uploadAndSend(file, null);
 }
 
 async function send(payload, optimistic) {
@@ -308,7 +335,7 @@ async function send(payload, optimistic) {
         });
       });
     }
-    try { return await api.sendMessage(payload); } catch (err) { return { error: human(err?.data?.error || err?.message) }; }
+    try { return await api.sendMessage(payload); } catch (err) { return { error: err?.data?.error || err?.message }; }
   };
 
   const result = await deliver();
@@ -316,7 +343,7 @@ async function send(payload, optimistic) {
   if (result?.error) {
     if (idx >= 0) { state.messages[idx].pending = false; state.messages[idx].failed = true; }
     fail(result.error === 'timeout' ? '发送超时，请重试' : human(result.error));
-    return false;
+    return { ok: false, error: result.error };
   }
   const msg = result.message;
   if (idx >= 0) {
@@ -326,41 +353,47 @@ async function send(payload, optimistic) {
     if (exists) state.messages.splice(idx, 1);
     else state.messages.splice(idx, 1, decorated);
   }
-  return true;
+  return { ok: true, message: msg };
+}
+
+// 上传一个文件并作为附件消息发出（待发队列和「长文本转 txt」共用这一条通道）
+async function uploadAndSend(file, url) {
+  const uid = Math.random().toString(36).slice(2);
+  state.uploads.push({ id: uid, name: file.name, size: file.size, pct: 0, indeterminate: false });
+  // 取回响应式代理：直接改 push 进去的原始对象不会触发视图更新
+  const task = state.uploads[state.uploads.length - 1];
+  try {
+    const raw = await file.arrayBuffer();
+    const enc = !!(state.room?.enc && state.secret);
+    const data = enc ? await encryptBytes(state.secret, raw) : raw;
+    const up = await api.uploadAttachment({
+      data, filename: file.name, mime: file.type || 'application/octet-stream', encrypted: enc,
+      onProgress: (ratio) => {
+        if (typeof ratio === 'number' && Number.isFinite(ratio)) task.pct = ratio;
+        else task.indeterminate = true;
+      },
+    });
+    const att = up.attachment;
+    const isImg = /^image\//.test(file.type || '');
+    await send(
+      { kind: isImg ? 'image' : 'file', meta: { attachmentId: att.id, filename: att.filename, mime: att.mime, size: att.size, encrypted: att.enc }, clientId: nextClientId() },
+      { text: null },
+    );
+    return true;
+  } catch (err) {
+    fail(human(err?.data?.error || err?.message));
+    return false;
+  } finally {
+    const i = state.uploads.findIndex((u) => u.id === uid);
+    if (i >= 0) state.uploads.splice(i, 1);
+    if (url) URL.revokeObjectURL(url);
+  }
 }
 
 export async function sendPending() {
   const items = [...state.pending];
   state.pending = [];
-  for (const item of items) {
-    const uid = Math.random().toString(36).slice(2);
-    state.uploads.push({ id: uid, name: item.file.name, size: item.file.size, pct: 0, indeterminate: false });
-    // 取回响应式代理：直接改 push 进去的原始对象不会触发视图更新
-    const task = state.uploads[state.uploads.length - 1];
-    try {
-      const raw = await item.file.arrayBuffer();
-      const data = state.room?.enc && state.secret ? await encryptBytes(state.secret, raw) : raw;
-      const up = await api.uploadAttachment({
-        data, filename: item.file.name, mime: item.file.type || 'application/octet-stream', encrypted: !!(state.room?.enc && state.secret),
-        onProgress: (ratio) => {
-          if (typeof ratio === 'number' && Number.isFinite(ratio)) task.pct = ratio;
-          else task.indeterminate = true;
-        },
-      });
-      const att = up.attachment;
-      const isImg = /^image\//.test(item.file.type || '');
-      await send(
-        { kind: isImg ? 'image' : 'file', meta: { attachmentId: att.id, filename: att.filename, mime: att.mime, size: att.size, encrypted: att.enc }, clientId: nextClientId() },
-        { text: null },
-      );
-    } catch (err) {
-      fail(human(err?.data?.error || err?.message));
-    } finally {
-      const i = state.uploads.findIndex((u) => u.id === uid);
-      if (i >= 0) state.uploads.splice(i, 1);
-      if (item.url) URL.revokeObjectURL(item.url);
-    }
-  }
+  for (const item of items) await uploadAndSend(item.file, item.url);
 }
 
 export function queueFiles(files) {
